@@ -302,7 +302,13 @@ export function createOmegaEngineToolGate(options: OmegaEngineToolGateOptions): 
         if (controller.signal.aborted) {
           return block(record, "timeout", `OmegaEngine did not answer within ${config.timeoutMs} ms`, startedAt);
         }
-        const detail = err instanceof Error ? (err.cause instanceof Error ? err.cause.message : err.message) : String(err);
+        // Node's fetch puts the real reason on `cause` (e.g. code ECONNREFUSED, empty message).
+        const cause = err instanceof Error ? (err.cause as { code?: unknown; message?: unknown } | undefined) : undefined;
+        const detail =
+          (typeof cause?.code === "string" && cause.code) ||
+          (typeof cause?.message === "string" && cause.message) ||
+          (err instanceof Error ? err.message : String(err)) ||
+          "connection failed";
         return block(record, "unreachable", `OmegaEngine could not be reached: ${detail}`, startedAt);
       } finally {
         clearTimeout(timer);

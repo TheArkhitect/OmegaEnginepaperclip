@@ -237,6 +237,7 @@ describe("fail closed: no clear allow means the tool does not run", () => {
 
     expect(t.ran()).toBe(false);
     expect(err.httpStatus).toBe(503);
+    expect(err.record.reason).toContain("ECONNREFUSED");
     expect(kept.map((r) => r.outcome)).toEqual(["unreachable"]);
   });
 
