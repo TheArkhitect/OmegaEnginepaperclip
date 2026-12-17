@@ -28,6 +28,7 @@ import type {
   PluginRecord,
 } from "@paperclipai/shared";
 import type { ToolRunContext, ToolResult } from "@paperclipai/plugin-sdk";
+import type { ToolDispatchGate } from "@omegaengine/paperclip-gate";
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import type { PluginLifecycleManager } from "./plugin-lifecycle.js";
 import {
@@ -74,6 +75,11 @@ export interface PluginToolDispatcherOptions {
   lifecycleManager?: PluginLifecycleManager;
   /** Database connection for looking up plugin records. */
   db?: Db;
+  /**
+   * The OmegaEngine gate every tool dispatch passes before it runs. Without
+   * one, every dispatch is blocked (fail closed).
+   */
+  toolGate?: ToolDispatchGate;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,12 +156,15 @@ export interface PluginToolDispatcher {
    * This is called automatically when a plugin transitions to `ready`.
    * Can also be called manually for testing or recovery scenarios.
    *
-   * @param pluginId - The plugin's unique identifier
+   * @param pluginKey - The plugin's key (the tool namespace)
    * @param manifest - The plugin manifest containing tool declarations
+   * @param pluginDbId - The plugin's database id, which the worker manager
+   *   tracks its worker by
    */
   registerPluginTools(
-    pluginId: string,
+    pluginKey: string,
     manifest: PaperclipPluginManifestV1,
+    pluginDbId: string,
   ): void;
 
   /**
@@ -222,11 +231,12 @@ export interface PluginToolDispatcher {
 export function createPluginToolDispatcher(
   options: PluginToolDispatcherOptions = {},
 ): PluginToolDispatcher {
-  const { workerManager, lifecycleManager, db } = options;
+  const { workerManager, lifecycleManager, db, toolGate } = options;
   const log = logger.child({ service: "plugin-tool-dispatcher" });
 
-  // Create the underlying tool registry, backed by the worker manager
-  const registry = createPluginToolRegistry(workerManager);
+  // Create the underlying tool registry, backed by the worker manager and
+  // gated by OmegaEngine (no gate given: every dispatch is blocked).
+  const registry = createPluginToolRegistry(workerManager, toolGate);
 
   // Track lifecycle event listeners so we can remove them on teardown
   let enabledListener: ((payload: { pluginId: string; pluginKey: string }) => void) | null = null;
@@ -427,10 +437,11 @@ export function createPluginToolDispatcher(
     },
 
     registerPluginTools(
-      pluginId: string,
+      pluginKey: string,
       manifest: PaperclipPluginManifestV1,
+      pluginDbId: string,
     ): void {
-      registry.registerPlugin(pluginId, manifest);
+      registry.registerPlugin(pluginKey, manifest, pluginDbId);
     },
 
     unregisterPluginTools(pluginId: string): void {

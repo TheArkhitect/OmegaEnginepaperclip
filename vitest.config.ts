@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     projects: [
       "packages/db",
+      "packages/omegaengine-gate",
       "packages/adapters/codex-local",
       "packages/adapters/opencode-local",
       "server",

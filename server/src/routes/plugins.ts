@@ -36,6 +36,7 @@ import type {
 import {
   PLUGIN_STATUSES,
 } from "@paperclipai/shared";
+import { ToolDispatchBlockedError } from "@omegaengine/paperclip-gate";
 import { pluginRegistryService } from "../services/plugin-registry.js";
 import { pluginLifecycleManager } from "../services/plugin-lifecycle.js";
 import { getPluginUiContributionMetadata, pluginLoader } from "../services/plugin-loader.js";
@@ -568,6 +569,13 @@ export function pluginRoutes(
       );
       res.json(result);
     } catch (err) {
+      // OmegaEngine did not approve (deny 403, held for a human 409,
+      // unbindable 400, anything it could not clearly decide 503): the tool
+      // did not run. Say why, with the kept decision record.
+      if (err instanceof ToolDispatchBlockedError) {
+        res.status(err.httpStatus).json({ error: err.message, omegaengine: err.record });
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
 
       // Distinguish between "worker not running" (502) and other errors (500)

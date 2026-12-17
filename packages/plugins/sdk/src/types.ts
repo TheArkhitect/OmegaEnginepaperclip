@@ -183,6 +183,30 @@ export interface ToolRunContext {
   companyId: string;
   /** UUID of the project the run belongs to. */
   projectId: string;
+  /**
+   * OmegaEngine's one-use permit for this exact call (tool name and
+   * arguments). The host sets it only after `POST /api/authorize` approved the
+   * dispatch; a tool never runs without one. It is a bearer token: use it only
+   * for this call and never log or store it.
+   */
+  omegaenginePermit?: ToolOmegaEnginePermit;
+}
+
+/**
+ * The permit a tool carries when OmegaEngine approved its dispatch.
+ */
+export interface ToolOmegaEnginePermit {
+  provider: "omegaengine";
+  /** OmegaEngine's one-use execution capability, bound to this exact action. */
+  executionCapability: string;
+  /** ISO time after which the permit is no longer valid. */
+  capabilityExpiresAt: string;
+  /** OmegaEngine's audit id for the decision. */
+  auditId: string;
+  /** OmegaEngine's ledger entry for the authorization, when it gave one. */
+  ledgerId: string | null;
+  /** Hash of the exact action OmegaEngine approved, when it gave one. */
+  actionHash: string | null;
 }
 
 /**
