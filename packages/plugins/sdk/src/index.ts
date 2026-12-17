@@ -194,6 +194,7 @@ export type {
   PluginJobContext,
   PluginLauncherRegistration,
   ToolRunContext,
+  ToolOmegaEnginePermit,
   ToolResult,
   PluginEntityUpsert,
   PluginEntityRecord,

@@ -40,6 +40,7 @@ import { createPluginWorkerManager } from "./services/plugin-worker-manager.js";
 import { createPluginJobScheduler } from "./services/plugin-job-scheduler.js";
 import { pluginJobStore } from "./services/plugin-job-store.js";
 import { createPluginToolDispatcher } from "./services/plugin-tool-dispatcher.js";
+import { createPaperclipToolGate } from "./services/omegaengine-tool-gate.js";
 import { pluginLifecycleManager } from "./services/plugin-lifecycle.js";
 import { createPluginJobCoordinator } from "./services/plugin-job-coordinator.js";
 import { buildHostServices, flushPluginLogBuffer } from "./services/plugin-host-services.js";
@@ -225,6 +226,8 @@ export async function createApp(
     workerManager,
     lifecycleManager: lifecycle,
     db,
+    // Every plugin tool dispatch asks OmegaEngine first and fails closed.
+    toolGate: createPaperclipToolGate(db),
   });
   const jobCoordinator = createPluginJobCoordinator({
     db,

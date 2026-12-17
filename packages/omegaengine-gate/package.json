@@ -1,0 +1,20 @@
+{
+  "name": "@omegaengine/paperclip-gate",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Sends every Paperclip tool dispatch to OmegaEngine POST /api/authorize first and fails closed.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}

@@ -7,7 +7,10 @@
  * - Namespace tools automatically: a tool `"search-issues"` from plugin
  *   `"acme.linear"` is exposed to agents as `"acme.linear:search-issues"`.
  * - Route `executeTool` calls to the correct plugin worker via the
- *   `PluginWorkerManager`.
+ *   `PluginWorkerManager`, but only after OmegaEngine approved the exact call
+ *   (`POST /api/authorize`, through the `ToolDispatchGate`). This is the one
+ *   place a tool runs, so every dispatch passes the gate; no approval means
+ *   the worker is never called.
  * - Provide tool discovery queries so agents can list available tools.
  * - Clean up tool registrations when a plugin is unloaded or its worker stops.
  *
@@ -24,6 +27,11 @@ import type {
   PluginToolDeclaration,
 } from "@paperclipai/shared";
 import type { ToolRunContext, ToolResult, ExecuteToolParams } from "@paperclipai/plugin-sdk";
+import {
+  createOmegaEngineToolGate,
+  type OmegaEngineDecisionRecord,
+  type ToolDispatchGate,
+} from "@omegaengine/paperclip-gate";
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import { logger } from "../middleware/logger.js";
 
@@ -87,6 +95,8 @@ export interface ToolExecutionResult {
   toolName: string;
   /** The result returned by the plugin's tool handler. */
   result: ToolResult;
+  /** OmegaEngine's decision for this dispatch, as kept (never includes the permit itself). */
+  omegaengine: OmegaEngineDecisionRecord;
 }
 
 // ---------------------------------------------------------------------------
@@ -226,8 +236,15 @@ export interface PluginToolRegistry {
  */
 export function createPluginToolRegistry(
   workerManager?: PluginWorkerManager,
+  toolGate?: ToolDispatchGate,
 ): PluginToolRegistry {
   const log = logger.child({ service: "plugin-tool-registry" });
+
+  // No gate given means no tool runs: fail closed rather than dispatch ungoverned.
+  const gate: ToolDispatchGate = toolGate ?? createOmegaEngineToolGate({
+    config: null,
+    configError: "no OmegaEngine tool gate was given to the plugin tool registry",
+  });
 
   // Primary index: namespaced name → tool entry
   const byNamespace = new Map<string, RegisteredTool>();
@@ -410,19 +427,33 @@ export function createPluginToolRegistry(
         );
       }
 
-      // 5. Dispatch the executeTool RPC call to the worker
-      log.debug(
-        { pluginId, pluginDbId: dbId, toolName, namespacedName, agentId: runContext.agentId, runId: runContext.runId },
-        "executing tool via plugin worker",
-      );
-
-      const rpcParams: ExecuteToolParams = {
-        toolName,
-        parameters,
-        runContext,
+      // 5. Ask OmegaEngine. Only a live approval with a one-use permit runs
+      //    the tool; deny, hold, timeout, unreachable and malformed answers
+      //    throw ToolDispatchBlockedError and the worker is never called.
+      //    The run context is rebuilt from its four fields so a caller cannot
+      //    smuggle in a permit of its own; the worker gets the exact arguments
+      //    OmegaEngine approved and the permit it issued.
+      const context = {
+        agentId: runContext.agentId,
+        runId: runContext.runId,
+        companyId: runContext.companyId,
+        projectId: runContext.projectId,
       };
-
-      const result = await workerManager.call(dbId, "executeTool", rpcParams);
+      const { result, record } = await gate.authorizeAndRun(
+        { tool: namespacedName, parameters, context, pluginKey: pluginId },
+        async (permit, boundArgs) => {
+          log.debug(
+            { pluginId, pluginDbId: dbId, toolName, namespacedName, agentId: context.agentId, runId: context.runId },
+            "executing tool via plugin worker (approved by OmegaEngine)",
+          );
+          const rpcParams: ExecuteToolParams = {
+            toolName,
+            parameters: boundArgs,
+            runContext: { ...context, omegaenginePermit: permit },
+          };
+          return workerManager.call(dbId, "executeTool", rpcParams);
+        },
+      );
 
       log.debug(
         {
@@ -436,7 +467,7 @@ export function createPluginToolRegistry(
         "tool execution completed",
       );
 
-      return { pluginId, toolName, result };
+      return { pluginId, toolName, result, omegaengine: record };
     },
 
     toolCount(pluginId?: string): number {
