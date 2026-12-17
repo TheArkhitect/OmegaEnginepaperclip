@@ -1812,7 +1812,10 @@ export function pluginLoader(
       // ------------------------------------------------------------------
       const toolDeclarations = manifest.tools ?? [];
       if (toolDeclarations.length > 0) {
-        toolDispatcher.registerPluginTools(pluginKey, manifest);
+        // The worker is tracked by the plugin's database id; register the
+        // tools with it or every dispatch finds no running worker
+        // (backport of upstream paperclipai/paperclip's fix).
+        toolDispatcher.registerPluginTools(pluginKey, manifest, pluginId);
         registered.tools = toolDeclarations.length;
 
         log.info(

@@ -137,9 +137,11 @@ function fakeWorker() {
   const dir = mkdtempSync(path.join(tmpdir(), "paperclip-tool-effect-"));
   const effect = path.join(dir, "status-posted.json");
   const calls: ExecuteToolParams[] = [];
+  // Like the real worker manager, workers are tracked by the plugin's database id.
   const manager = {
-    isRunning: () => true,
-    call: vi.fn(async (_pluginId: string, method: string, params: unknown) => {
+    isRunning: (pluginId: string) => pluginId === PLUGIN_DB_ID,
+    call: vi.fn(async (pluginId: string, method: string, params: unknown) => {
+      if (pluginId !== PLUGIN_DB_ID) throw new Error(`worker for ${pluginId} is not running`);
       if (method !== "executeTool") throw new Error(`unexpected method ${method}`);
       const p = params as ExecuteToolParams;
       calls.push(p);
@@ -310,7 +312,7 @@ describe("POST /api/plugins/tools/execute goes through OmegaEngine", () => {
       import("../middleware/index.js"),
     ]);
     const toolDispatcher = createPluginToolDispatcher({ workerManager: s.worker.manager, toolGate: s.gate });
-    toolDispatcher.registerPluginTools(PLUGIN_KEY, manifest);
+    toolDispatcher.registerPluginTools(PLUGIN_KEY, manifest, PLUGIN_DB_ID);
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
